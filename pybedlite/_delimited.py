@@ -174,24 +174,37 @@ class _DelimitedSource(ContextManager, Iterable[RecordType], Generic[RecordType]
 
         if self._in_fh is None:
             raise ValueError("File must be opened before iterating over it!")
-        for i, line in enumerate(self._in_fh):
+        for line_number, line in enumerate(self._in_fh, start=1):
             if line.startswith(_HEADER_PREFIXES) or line.strip() == "":
                 continue
             fields = line.strip().split("\t")
             if len(fields) < self._MIN_FIELDS:
                 raise ValueError(
                     f"{self._FORMAT_NAME} records must conform to specifications, which requires "
-                    f"at least {self._MIN_FIELDS} input fields. On line {i} in {self._path} had "
-                    f"only {len(fields)} fields"
+                    f"at least {self._MIN_FIELDS} input fields. Line {line_number} in "
+                    f"{self._name} had only {len(fields)} fields"
                 )
 
             if self.num_fields is None:
                 self.num_fields = len(fields)
 
-            yield self._parse(fields)
+            try:
+                record = self._parse(fields)
+            except ValueError as e:
+                raise ValueError(
+                    f"Invalid {self._FORMAT_NAME} record on line {line_number} in "
+                    f"{self._name}: {e}"
+                ) from e
+            else:
+                yield record
 
         if context_managed_by_iterator:
             self.close()
+
+    @property
+    def _name(self) -> str:
+        """The path of the file being read, or a placeholder if reading from a file handle."""
+        return str(self._path) if self._path is not None else "<file handle>"
 
 
 class _DelimitedWriter(ContextManager, Generic[RecordType]):

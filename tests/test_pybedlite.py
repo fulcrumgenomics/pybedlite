@@ -549,3 +549,13 @@ def test_bedsource_bed12_trailing_tab_keeps_num_fields(tmp_path: Path) -> None:
     with BedSource(test_bed) as source:
         list(source)
     assert source.num_fields == MAX_BED_FIELDS
+
+
+def test_bedsource_invalid_line_reports_line_number(tmp_path: Path) -> None:
+    """An invalid line raises a ValueError naming the file and the 1-based line number."""
+    test_bed = tmp_path / "test.bed"
+    test_bed.write_text("# header\nchr1\t1\t2\nchr1\tone\t2\n")
+
+    with pytest.raises(ValueError, match=f"line 3 in {test_bed}: invalid literal for int"):
+        with BedSource(test_bed) as source:
+            list(source)
