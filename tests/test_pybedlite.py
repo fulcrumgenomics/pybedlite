@@ -429,6 +429,12 @@ def test_bedwriter_close_unopened_file(tmp_path: Path) -> None:
         writer.close()
 
 
+def test_bedsource_invalid_path_type() -> None:
+    """Test that BedSource raises TypeError when passed an unsupported path type."""
+    with pytest.raises(TypeError, match="Cannot open"):
+        BedSource(2)  # type: ignore[arg-type]
+
+
 def test_bedrecord_bed_field_num_coverage() -> None:
     """Test bed_field_num property for various field counts."""
     # BED3
@@ -497,3 +503,34 @@ def test_bedrecord_bed_field_num_coverage() -> None:
         ).bed_field_num
         == 12
     )
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "chr1\t100\t200\tgeneA\t\n",
+        "chr1\t100\t200\tgeneA\t5\t\n",
+        "chr1\t100\t200\tgeneA \n",
+        " chr1\t100\t200\tgeneA\n",
+        "chr1\t100\t200\tgeneA\r\n",
+    ],
+    ids=["bed4_trailing_tab", "bed5_trailing_tab", "trailing_space", "leading_space", "crlf"],
+)
+def test_bedsource_strips_surrounding_whitespace(tmp_path: Path, line: str) -> None:
+    """BED lines are stripped of surrounding whitespace, so stray tabs and spaces are ignored."""
+    test_bed = tmp_path / "test.bed"
+    test_bed.write_bytes(line.encode())
+
+    with BedSource(test_bed) as source:
+        records = list(source)
+    assert (records[0].chrom, records[0].name) == ("chr1", "geneA")
+
+
+def test_bedsource_bed12_trailing_tab_keeps_num_fields(tmp_path: Path) -> None:
+    """A trailing tab on a BED12 line does not count as a thirteenth field."""
+    test_bed = tmp_path / "test.bed"
+    test_bed.write_text("1\t100\t150\tr1\t100\t+\t100\t100\t0,0,0\t1\t50\t0\t\n")
+
+    with BedSource(test_bed) as source:
+        list(source)
+    assert source.num_fields == MAX_BED_FIELDS

@@ -26,7 +26,10 @@ from typing import Type
 if TYPE_CHECKING:
     from pybedlite.overlap_detector import Interval
 
-"""Maximum BED fields that can be present in a well formed BED file written to specification"""
+#: Minimum BED fields that must be present in a well formed BED file.
+MIN_BED_FIELDS: int = 3
+
+#: Maximum BED fields that can be present in a well formed BED file written to specification.
 MAX_BED_FIELDS: int = 12
 
 
@@ -216,10 +219,11 @@ class BedRecord:
             ValueError: If number_of_output_fields is not between 3 and 12
         """
         if number_of_output_fields is not None and (
-            number_of_output_fields < 3 or number_of_output_fields > MAX_BED_FIELDS
+            number_of_output_fields < MIN_BED_FIELDS or number_of_output_fields > MAX_BED_FIELDS
         ):
             raise ValueError(
-                f"BED records can only contain between 3 and 12 fields, "
+                f"BED records can only contain between {MIN_BED_FIELDS} and "
+                f"{MAX_BED_FIELDS} fields, "
                 f"got {number_of_output_fields}"
             )
 

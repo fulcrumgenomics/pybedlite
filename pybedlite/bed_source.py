@@ -11,36 +11,21 @@ The module contains the following public classes:
         over their contained records.
 """
 
-import io
-from pathlib import Path
-from types import TracebackType
-from typing import IO
+from collections.abc import Callable
 from typing import Any
-from typing import Callable
-from typing import ContextManager
-from typing import Dict
-from typing import Iterable
-from typing import Iterator
-from typing import List
-from typing import Optional
-from typing import Tuple
-from typing import Type
+from typing import ClassVar
 from typing import TypeVar
-from typing import Union
 
+from pybedlite._delimited import BedPath as BedPath  # re-exported for backwards compatibility
+from pybedlite._delimited import _DelimitedSource
+from pybedlite.bed_record import MIN_BED_FIELDS
 from pybedlite.bed_record import BedRecord
 from pybedlite.bed_record import BedStrand
-
-"""The classes that should be treated as file-like classes"""
-_IOClasses = (io.TextIOBase, io.BufferedIOBase, io.RawIOBase, io.IOBase)
-
-"""The valid base classes for opening a BED file."""
-BedPath = Union[Path, str, IO[Any]]
 
 T = TypeVar("T")
 
 
-class BedSource(ContextManager, Iterable[BedRecord]):
+class BedSource(_DelimitedSource[BedRecord]):
     """
     Reader for BED records stored in a BED file.
 
@@ -52,75 +37,23 @@ class BedSource(ContextManager, Iterable[BedRecord]):
             files this reader parses.
     """
 
-    def __init__(self, path: BedPath) -> None:
+    _FORMAT_NAME: ClassVar[str] = "BED"
+    _MIN_FIELDS: ClassVar[int] = MIN_BED_FIELDS
+
+    def _parse(self, fields: list[str]) -> BedRecord:  # noqa: C901
         """
-        Initialize a BedSource.
+        Build a BedRecord from the tab-separated fields of a single BED line.
 
         Args:
-            path: Path to the BED file or a file handle.
+            fields: the fields of the line, split on tabs after stripping whitespace.
         """
-        self._path: Optional[Path]
-        self._in_fh: Optional[IO]
-        self._file_is_open: bool
 
-        if isinstance(path, (str, Path)):
-            self._path = Path(path)
-            self._in_fh = None
-            self._file_is_open = False
-        elif isinstance(path, _IOClasses):
-            self._path = None
-            self._in_fh = path
-            self._file_is_open = not self._in_fh.closed
-        else:
-            raise TypeError(f"Cannot open '{type(path)}' for reading.")
-
-        self.num_fields: Optional[int] = None
-
-    def __enter__(self) -> "BedSource":
-        """Enter context manager and open the file."""
-        return self.open()
-
-    def __exit__(
-        self,
-        __exc_type: Optional[Type[BaseException]],
-        __exc_value: Optional[BaseException],
-        __traceback: Optional[TracebackType],
-    ) -> None:
-        """Exit context manager and close the file."""
-        self.close()
-
-    def open(self) -> "BedSource":
-        """
-        Open the BedSource file for reading.
-
-        Must be called before iterating over the file. Make sure to close when done.
-        """
-        if self._in_fh is None or (not self._file_is_open and self._path is not None):
-            assert self._path is not None, "Assertion present to satisfy mypy"
-            self._in_fh = self._path.open("r")
-            self._file_is_open = True
-        else:
-            if not self._file_is_open:
-                raise ValueError("File must be pre-opened if filehandle specified")
-        return self
-
-    def close(self) -> None:
-        """Closes the BedSource file. Should be called after iterating over the file."""
-        if not self._file_is_open:
-            raise ValueError(f"Cannot close file {self._path} if it is not already open!")
-        self._file_is_open = False
-        if self._in_fh is not None:
-            self._in_fh.close()
-
-    def __iter__(self) -> Iterator[BedRecord]:  # noqa: C901
-        """Iterate over BED records in the file."""
-
-        def helper(fields: List[str], index: int, present_fn: Callable[[str], T]) -> Optional[T]:
+        def helper(fields: list[str], index: int, present_fn: Callable[[str], T]) -> T | None:
             if len(fields) <= index or fields[index] == BedRecord.MissingValue:
                 return None
             return present_fn(fields[index])
 
-        def parse_rgb(x: str) -> Tuple[int, int, int]:
+        def parse_rgb(x: str) -> tuple[int, int, int]:
             # This is fairly verbose for what it's doing, but it makes mypy happy because
             # if converted to a tuple directly there's no bounds on its size.
             rgb_split = [int(val) for val in x.split(",")]
@@ -132,59 +65,31 @@ class BedSource(ContextManager, Iterable[BedRecord]):
             r, g, b = rgb_split
             return (r, g, b)
 
-        context_managed_by_iterator: bool = False
-        if not self._file_is_open:
-            context_managed_by_iterator = True
-            self.open()
-            self._file_is_open = True
+        num_fields = len(fields)
 
-        if self._in_fh is None:
-            raise ValueError("File must be opened before iterating over it!")
-        for i, line in enumerate(self._in_fh):
-            # Skip header lines
-            if line.startswith("#") or line.startswith("browser") or line.startswith("track"):
-                continue
-            if line.strip() == "":
-                continue
-            fields = line.strip().split("\t")
-            if len(fields) < 3:
-                raise ValueError(
-                    f"BED records must conform to specifications, which requires at least 3 input "
-                    f"fields. On line {i} in {self._path} had only {len(fields)} fields"
-                )
+        init_args: dict[str, Any] = {}
 
-            num_fields = len(fields)
+        init_args["chrom"] = fields[0]
+        init_args["start"] = int(fields[1])
+        init_args["end"] = int(fields[2])
+        if num_fields >= 10:
+            init_args["block_count"] = helper(fields=fields, index=9, present_fn=int)
+            init_args["block_sizes"] = helper(
+                fields=fields, index=10, present_fn=lambda x: [int(y) for y in x.split(",")]
+            )
+            init_args["block_starts"] = helper(
+                fields=fields, index=11, present_fn=lambda x: [int(y) for y in x.split(",")]
+            )
+        if num_fields >= 9:
+            init_args["item_rgb"] = helper(fields=fields, index=8, present_fn=parse_rgb)
+        if num_fields >= 7:
+            init_args["thick_start"] = helper(fields=fields, index=6, present_fn=int)
+            init_args["thick_end"] = helper(fields=fields, index=7, present_fn=int)
+        if num_fields >= 6:
+            init_args["strand"] = helper(fields=fields, index=5, present_fn=BedStrand)
+        if num_fields >= 5:
+            init_args["score"] = helper(fields=fields, index=4, present_fn=int)
+        if num_fields >= 4:
+            init_args["name"] = helper(fields=fields, index=3, present_fn=lambda x: x)
 
-            if self.num_fields is None:
-                self.num_fields = num_fields
-
-            init_args: Dict[str, Any] = {}
-
-            init_args["chrom"] = fields[0]
-            init_args["start"] = int(fields[1])
-            init_args["end"] = int(fields[2])
-            if num_fields >= 10:
-                init_args["block_count"] = helper(fields=fields, index=9, present_fn=int)
-                init_args["block_sizes"] = helper(
-                    fields=fields, index=10, present_fn=lambda x: [int(y) for y in x.split(",")]
-                )
-                init_args["block_starts"] = helper(
-                    fields=fields, index=11, present_fn=lambda x: [int(y) for y in x.split(",")]
-                )
-            if num_fields >= 9:
-                init_args["item_rgb"] = helper(fields=fields, index=8, present_fn=parse_rgb)
-            if num_fields >= 7:
-                init_args["thick_start"] = helper(fields=fields, index=6, present_fn=int)
-                init_args["thick_end"] = helper(fields=fields, index=7, present_fn=int)
-            if num_fields >= 6:
-                init_args["strand"] = helper(fields=fields, index=5, present_fn=BedStrand)
-            if num_fields >= 5:
-                init_args["score"] = helper(fields=fields, index=4, present_fn=int)
-            if num_fields >= 4:
-                init_args["name"] = helper(fields=fields, index=3, present_fn=lambda x: x)
-
-            yield BedRecord(**init_args)
-
-        if context_managed_by_iterator:
-            self.close()
-            self._file_is_open = False
+        return BedRecord(**init_args)
