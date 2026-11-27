@@ -226,6 +226,8 @@ def test_bedrecord_negative() -> None:
     assert not BedRecord(chrom="chr1", start=1, end=2, strand=BedStrand.Positive).negative
     assert BedRecord(chrom="chr1", start=1, end=2, strand=BedStrand.Negative).negative
 
+
+def test_bedrecord_validation_end_le_start() -> None:
     """Test that BedRecord validates start < end."""
     # Test start == end
     with pytest.raises(ValueError, match="End of interval must be greater than start"):
