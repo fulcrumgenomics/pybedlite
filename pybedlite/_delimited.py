@@ -48,8 +48,24 @@ SourceType = TypeVar("SourceType", bound="_DelimitedSource[Any]")
 #: The type of the writer itself, so that `open` and `__enter__` return the subclass' own type.
 WriterType = TypeVar("WriterType", bound="_DelimitedWriter[Any]")
 
-#: The prefixes of the lines that are treated as headers, and skipped, by all sources.
-_HEADER_PREFIXES = ("#", "browser", "track")
+#: The first words of the lines that are treated as UCSC headers, and skipped, by all sources.
+#: Comment lines (starting with "#") are skipped too.
+_HEADER_KEYWORDS = ("browser", "track")
+
+
+def _is_header_or_blank(line: str) -> bool:
+    """
+    Return true if the line is blank, a comment, or a UCSC `browser` or `track` header.
+
+    A header's first word must be exactly `browser` or `track`, so that records on contigs whose
+    names merely start with those words (e.g. `track1`) are not skipped.
+
+    Args:
+        line: the line to inspect, with surrounding whitespace removed.
+    """
+    if line.startswith("#") or not line.strip():
+        return True
+    return line.startswith(_HEADER_KEYWORDS) and line.split(maxsplit=1)[0] in _HEADER_KEYWORDS
 
 
 def _parse_optional_fields(
@@ -176,9 +192,10 @@ class _DelimitedSource(ContextManager, Iterable[RecordType], Generic[RecordType]
             raise ValueError("File must be opened before iterating over it!")
         try:
             for line_number, line in enumerate(self._in_fh, start=1):
-                if line.startswith(_HEADER_PREFIXES) or line.strip() == "":
+                line = line.strip()
+                if _is_header_or_blank(line):
                     continue
-                fields = line.strip().split("\t")
+                fields = line.split("\t")
                 if len(fields) < self._MIN_FIELDS:
                     raise ValueError(
                         f"{self._FORMAT_NAME} records must conform to specifications, which "

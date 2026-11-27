@@ -551,6 +551,16 @@ def test_bedsource_bed12_trailing_tab_keeps_num_fields(tmp_path: Path) -> None:
     assert source.num_fields == MAX_BED_FIELDS
 
 
+def test_bedsource_reads_contigs_named_like_headers(tmp_path: Path) -> None:
+    """Contigs whose names start with 'track' or 'browser' are records, not headers."""
+    test_bed = tmp_path / "test.bed"
+    test_bed.write_text("track name=test\nbrowser hide all\ntrack1\t1\t2\nbrowser2\t3\t4\n")
+
+    with BedSource(test_bed) as source:
+        records = list(source)
+    assert [r.chrom for r in records] == ["track1", "browser2"]
+
+
 def test_bedsource_invalid_line_reports_line_number(tmp_path: Path) -> None:
     """An invalid line raises a ValueError naming the file and the 1-based line number."""
     test_bed = tmp_path / "test.bed"
