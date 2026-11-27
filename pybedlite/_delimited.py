@@ -238,6 +238,8 @@ class _DelimitedWriter(ContextManager, Generic[RecordType]):
             self._path = None
             self._file_handle = path
             self._file_is_open = not self._file_handle.closed
+        else:
+            raise TypeError(f"Cannot open '{type(path)}' for writing.")
 
         self.num_fields: int | None = num_fields
 

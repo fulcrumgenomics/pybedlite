@@ -429,6 +429,12 @@ def test_bedwriter_close_unopened_file(tmp_path: Path) -> None:
         writer.close()
 
 
+def test_bedwriter_invalid_path_type() -> None:
+    """Test that BedWriter raises TypeError when passed an unsupported path type."""
+    with pytest.raises(TypeError, match="Cannot open"):
+        BedWriter(2)  # type: ignore[arg-type]
+
+
 def test_bedsource_invalid_path_type() -> None:
     """Test that BedSource raises TypeError when passed an unsupported path type."""
     with pytest.raises(TypeError, match="Cannot open"):
