@@ -311,7 +311,16 @@ class _DelimitedWriter(ContextManager, Generic[RecordType]):
                 to output a `ValueError` will be raised. If true such a record will be written in a
                 padded fashion, with '.' output for the missing fields up to the number of fields
                 written by this writer.
+
+        Raises:
+            ValueError: if the writer has not been opened or has been closed, or if the record's
+                field count differs from `num_fields` and the matching `truncate` or
+                `add_missing` flag is not set.
         """
+        if not self._file_is_open:
+            state = "an unopened" if self._file_handle is None else "a closed"
+            raise ValueError(f"Cannot write to {state} {type(self).__name__}!")
+
         record_field_num = self._field_num(record)
         if self.num_fields is None:
             self.num_fields = record_field_num
@@ -331,8 +340,7 @@ class _DelimitedWriter(ContextManager, Generic[RecordType]):
                 f"number of fields observed: {record_field_num}"
             )
 
-        if self._file_handle is None:
-            raise ValueError("File must be opened before writing!")
+        assert self._file_handle is not None, "Assertion present to satisfy mypy"
         self._file_handle.write(f"{self._as_line(record, self.num_fields)}\n")
 
     def write_all(

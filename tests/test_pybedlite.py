@@ -441,6 +441,15 @@ def test_bedsource_invalid_path_type() -> None:
         BedSource(2)  # type: ignore[arg-type]
 
 
+def test_bedwriter_write_after_close(tmp_path: Path) -> None:
+    """Test that BedWriter raises ValueError when writing to a closed writer."""
+    writer = BedWriter(tmp_path / "test.bed")
+    with writer:
+        pass
+    with pytest.raises(ValueError, match="Cannot write to a closed BedWriter"):
+        writer.write(BedRecord(chrom="chr1", start=100, end=200))
+
+
 def test_bedrecord_bed_field_num_coverage() -> None:
     """Test bed_field_num property for various field counts."""
     # BED3
