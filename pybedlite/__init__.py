@@ -51,8 +51,6 @@ The module contains the following methods:
 
 """
 
-from typing import Optional
-
 from pybedlite.bed_record import BedRecord
 from pybedlite.bed_record import BedStrand
 from pybedlite.bed_source import BedPath
@@ -72,7 +70,7 @@ def reader(path: BedPath) -> "BedSource":
 
 def writer(
     path: BedPath,
-    num_fields: Optional[int] = None,
+    num_fields: int | None = None,
 ) -> "BedWriter":
     """
     Return a BedWriter for writing the BED file.
@@ -92,4 +90,5 @@ __all__ = [
     "BedWriter",
     "BedRecord",
     "BedStrand",
+    "BedPath",
 ]
