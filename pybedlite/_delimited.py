@@ -21,6 +21,7 @@ writer.
 
 import io
 from abc import abstractmethod
+from collections.abc import Callable
 from collections.abc import Iterable
 from collections.abc import Iterator
 from pathlib import Path
@@ -49,6 +50,30 @@ WriterType = TypeVar("WriterType", bound="_DelimitedWriter[Any]")
 
 #: The prefixes of the lines that are treated as headers, and skipped, by all sources.
 _HEADER_PREFIXES = ("#", "browser", "track")
+
+
+def _parse_optional_fields(
+    fields: list[str],
+    first_index: int,
+    parsers: tuple[tuple[str, Callable[[str], Any]], ...],
+    missing_value: str,
+) -> dict[str, Any]:
+    """
+    Parse the optional fields of a line into keyword arguments for a record.
+
+    Fields that are absent from the line, or hold `missing_value`, are left out.
+
+    Args:
+        fields: all the fields of the line.
+        first_index: the index of the first optional field.
+        parsers: the optional fields in order, each as its name and the function that parses it.
+        missing_value: the string that marks a field as missing.
+    """
+    values: dict[str, Any] = {}
+    for index, (name, parse) in enumerate(parsers, start=first_index):
+        if index < len(fields) and fields[index] != missing_value:
+            values[name] = parse(fields[index])
+    return values
 
 
 class _DelimitedSource(ContextManager, Iterable[RecordType], Generic[RecordType]):

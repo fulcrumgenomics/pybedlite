@@ -14,15 +14,56 @@ The module contains the following public classes:
 from collections.abc import Callable
 from typing import Any
 from typing import ClassVar
-from typing import TypeVar
 
 from pybedlite._delimited import BedPath as BedPath  # re-exported for backwards compatibility
 from pybedlite._delimited import _DelimitedSource
+from pybedlite._delimited import _parse_optional_fields
 from pybedlite.bed_record import MIN_BED_FIELDS
 from pybedlite.bed_record import BedRecord
 from pybedlite.bed_record import BedStrand
 
-T = TypeVar("T")
+
+def _parse_rgb(x: str) -> tuple[int, int, int]:
+    """
+    Parse an item_rgb field into a three element tuple.
+
+    Args:
+        x: the comma separated field to parse.
+    """
+    # This is fairly verbose for what it's doing, but it makes mypy happy because
+    # if converted to a tuple directly there's no bounds on its size.
+    rgb_split = [int(val) for val in x.split(",")]
+    if len(rgb_split) != 3:
+        raise ValueError(
+            f"item_rgb, if defined, must contain 3 comma separated integers, got {len(rgb_split)}"
+        )
+    r, g, b = rgb_split
+    return (r, g, b)
+
+
+def _parse_ints(x: str) -> list[int]:
+    """
+    Parse a comma separated list of integers, as used by the block fields.
+
+    Args:
+        x: the comma separated field to parse.
+    """
+    return [int(y) for y in x.split(",")]
+
+
+#: The optional BED fields, in the order they follow the three required fields, paired with the
+#: function used to parse them from their string representation.
+_OPTIONAL_FIELDS: tuple[tuple[str, Callable[[str], Any]], ...] = (
+    ("name", str),
+    ("score", int),
+    ("strand", BedStrand),
+    ("thick_start", int),
+    ("thick_end", int),
+    ("item_rgb", _parse_rgb),
+    ("block_count", int),
+    ("block_sizes", _parse_ints),
+    ("block_starts", _parse_ints),
+)
 
 
 class BedSource(_DelimitedSource[BedRecord]):
@@ -40,56 +81,22 @@ class BedSource(_DelimitedSource[BedRecord]):
     _FORMAT_NAME: ClassVar[str] = "BED"
     _MIN_FIELDS: ClassVar[int] = MIN_BED_FIELDS
 
-    def _parse(self, fields: list[str]) -> BedRecord:  # noqa: C901
+    def _parse(self, fields: list[str]) -> BedRecord:
         """
         Build a BedRecord from the tab-separated fields of a single BED line.
 
         Args:
             fields: the fields of the line, split on tabs after stripping whitespace.
         """
-
-        def helper(fields: list[str], index: int, present_fn: Callable[[str], T]) -> T | None:
-            if len(fields) <= index or fields[index] == BedRecord.MissingValue:
-                return None
-            return present_fn(fields[index])
-
-        def parse_rgb(x: str) -> tuple[int, int, int]:
-            # This is fairly verbose for what it's doing, but it makes mypy happy because
-            # if converted to a tuple directly there's no bounds on its size.
-            rgb_split = [int(val) for val in x.split(",")]
-            if len(rgb_split) != 3:
-                raise ValueError(
-                    f"item_rgb, if defined, must contain 3 comma separated integers, "
-                    f"got {len(rgb_split)}"
-                )
-            r, g, b = rgb_split
-            return (r, g, b)
-
-        num_fields = len(fields)
-
-        init_args: dict[str, Any] = {}
-
-        init_args["chrom"] = fields[0]
-        init_args["start"] = int(fields[1])
-        init_args["end"] = int(fields[2])
-        if num_fields >= 10:
-            init_args["block_count"] = helper(fields=fields, index=9, present_fn=int)
-            init_args["block_sizes"] = helper(
-                fields=fields, index=10, present_fn=lambda x: [int(y) for y in x.split(",")]
+        init_args: dict[str, Any] = {
+            "chrom": fields[0],
+            "start": int(fields[1]),
+            "end": int(fields[2]),
+        }
+        init_args.update(
+            _parse_optional_fields(
+                fields, MIN_BED_FIELDS, _OPTIONAL_FIELDS, BedRecord.MissingValue
             )
-            init_args["block_starts"] = helper(
-                fields=fields, index=11, present_fn=lambda x: [int(y) for y in x.split(",")]
-            )
-        if num_fields >= 9:
-            init_args["item_rgb"] = helper(fields=fields, index=8, present_fn=parse_rgb)
-        if num_fields >= 7:
-            init_args["thick_start"] = helper(fields=fields, index=6, present_fn=int)
-            init_args["thick_end"] = helper(fields=fields, index=7, present_fn=int)
-        if num_fields >= 6:
-            init_args["strand"] = helper(fields=fields, index=5, present_fn=BedStrand)
-        if num_fields >= 5:
-            init_args["score"] = helper(fields=fields, index=4, present_fn=int)
-        if num_fields >= 4:
-            init_args["name"] = helper(fields=fields, index=3, present_fn=lambda x: x)
+        )
 
         return BedRecord(**init_args)
