@@ -551,6 +551,17 @@ def test_bedsource_bed12_trailing_tab_keeps_num_fields(tmp_path: Path) -> None:
     assert source.num_fields == MAX_BED_FIELDS
 
 
+def test_bedsource_block_lists_with_trailing_comma(tmp_path: Path) -> None:
+    """Block size and start lists with the trailing comma UCSC tools write are parsed."""
+    test_bed = tmp_path / "test.bed"
+    test_bed.write_text("chr1\t100\t400\tr1\t0\t+\t100\t400\t0,0,0\t2\t100,100,\t0,200,\n")
+
+    with BedSource(test_bed) as source:
+        records = list(source)
+    assert records[0].block_sizes == [100, 100]
+    assert records[0].block_starts == [0, 200]
+
+
 def test_bedsource_reads_contigs_named_like_headers(tmp_path: Path) -> None:
     """Contigs whose names start with 'track' or 'browser' are records, not headers."""
     test_bed = tmp_path / "test.bed"

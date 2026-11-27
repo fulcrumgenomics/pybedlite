@@ -48,7 +48,8 @@ def _parse_ints(x: str) -> list[int]:
     Args:
         x: the comma separated field to parse.
     """
-    return [int(y) for y in x.split(",")]
+    # UCSC tools commonly write these lists with a trailing comma, e.g. "100,200,".
+    return [int(y) for y in x.rstrip(",").split(",")]
 
 
 #: The optional BED fields, in the order they follow the three required fields, paired with the
