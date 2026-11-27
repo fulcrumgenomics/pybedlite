@@ -167,39 +167,43 @@ class _DelimitedSource(ContextManager, Iterable[RecordType], Generic[RecordType]
 
     def __iter__(self) -> Iterator[RecordType]:
         """Iterate over the records in the file."""
-        context_managed_by_iterator: bool = False
+        opened_fh: IO[Any] | None = None
         if not self._file_is_open:
-            context_managed_by_iterator = True
             self.open()
+            opened_fh = self._in_fh
 
         if self._in_fh is None:
             raise ValueError("File must be opened before iterating over it!")
-        for line_number, line in enumerate(self._in_fh, start=1):
-            if line.startswith(_HEADER_PREFIXES) or line.strip() == "":
-                continue
-            fields = line.strip().split("\t")
-            if len(fields) < self._MIN_FIELDS:
-                raise ValueError(
-                    f"{self._FORMAT_NAME} records must conform to specifications, which requires "
-                    f"at least {self._MIN_FIELDS} input fields. Line {line_number} in "
-                    f"{self._name} had only {len(fields)} fields"
-                )
+        try:
+            for line_number, line in enumerate(self._in_fh, start=1):
+                if line.startswith(_HEADER_PREFIXES) or line.strip() == "":
+                    continue
+                fields = line.strip().split("\t")
+                if len(fields) < self._MIN_FIELDS:
+                    raise ValueError(
+                        f"{self._FORMAT_NAME} records must conform to specifications, which "
+                        f"requires at least {self._MIN_FIELDS} input fields. Line {line_number} "
+                        f"in {self._name} had only {len(fields)} fields"
+                    )
 
-            if self.num_fields is None:
-                self.num_fields = len(fields)
+                if self.num_fields is None:
+                    self.num_fields = len(fields)
 
-            try:
-                record = self._parse(fields)
-            except ValueError as e:
-                raise ValueError(
-                    f"Invalid {self._FORMAT_NAME} record on line {line_number} in "
-                    f"{self._name}: {e}"
-                ) from e
-            else:
-                yield record
-
-        if context_managed_by_iterator:
-            self.close()
+                try:
+                    record = self._parse(fields)
+                except ValueError as e:
+                    raise ValueError(
+                        f"Invalid {self._FORMAT_NAME} record on line {line_number} in "
+                        f"{self._name}: {e}"
+                    ) from e
+                else:
+                    yield record
+        finally:
+            # Close a file this iterator opened, including when the caller stops iterating early
+            # or parsing fails, so the next iteration starts from the top. Skip it if the caller
+            # has since closed or reopened the source, so their handle is left alone.
+            if opened_fh is not None and self._file_is_open and self._in_fh is opened_fh:
+                self.close()
 
     @property
     def _name(self) -> str:

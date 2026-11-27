@@ -559,3 +559,14 @@ def test_bedsource_invalid_line_reports_line_number(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match=f"line 3 in {test_bed}: invalid literal for int"):
         with BedSource(test_bed) as source:
             list(source)
+
+
+def test_bedsource_restarts_after_early_break(tmp_path: Path) -> None:
+    """Stopping a loop early closes the file, so the next loop starts from the first record."""
+    test_bed = tmp_path / "test.bed"
+    test_bed.write_text("".join(f"chr1\t{i}\t{i + 1}\n" for i in range(3)))
+
+    source = BedSource(test_bed)
+    for _ in source:
+        break
+    assert [r.start for r in source] == [0, 1, 2]
